@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graph Particle Generator</title>
+    <style>
+        body {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f8f9fa;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 320px;
+            background: white;
+            border-right: 1px solid #e0e0e0;
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+        }
+
+        .graph-area {
+            flex: 1;
+            position: relative;
+            background: white;
+        }
+
+        .logo {
+            font-size: 22px;
+            font-weight: bold;
+            color: #2563eb;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .equation-input {
+            margin-bottom: 15px;
+            position: relative;
+        }
+
+        .equation-input input {
+            width: 100%;
+            padding: 12px 40px 12px 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 16px;
+            font-family: 'Courier New', monospace;
+            transition: border-color 0.2s;
+        }
+
+        .equation-input input:focus {
+            outline: none;
+            border-color: #2563eb;
+        }
+
+        .color-indicator {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 0 1px #ccc;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .color-indicator:hover {
+            transform: translateY(-50%) scale(1.2);
+        }
+
+        .add-equation {
+            width: 100%;
+            padding: 12px;
+            background: #f3f4f6;
+            border: 2px dashed #d1d5db;
+            border-radius: 8px;
+            color: #6b7280;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.2s;
+            margin-bottom: 20px;
+        }
+
+        .add-equation:hover {
+            background: #e5e7eb;
+            border-color: #9ca3af;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #374151;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+        }
+
+        #canvas {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+
+        #canvas:active {
+            cursor: grabbing;
+        }
+
+        .command-controls {
+            margin-top: 20px;
+            padding-top: 10px;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .command-controls input {
+            width: 100%;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            font-family: 'Courier New', monospace;
+            margin-bottom: 10px;
+        }
+
+        .command-controls button {
+            width: 100%;
+            padding: 10px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .command-controls button:hover {
+            background: #1e40af;
+        }
+
+        textarea {
+            width: 100%;
+            height: 70px;
+            margin-top: 10px;
+            padding: 8px;
+            font-family: 'Courier New', monospace;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            resize: none;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="sidebar">
+        <div class="logo">💠 Graph → Command</div>
+
+        <div id="equations-container">
+            <div class="equation-input">
+                <input type="text" placeholder="y = x^2" value="x^2" data-color="#2563eb">
+                <div class="color-indicator" style="background-color:#2563eb;"></div>
+            </div>
+        </div>
+
+        <button class="add-equation" onclick="addEquation()">+ เพิ่มสมการใหม่</button>
+
+        <div class="command-controls">
+            <input type="text" id="particleId" placeholder="ใส่ Particle ID เช่น minecraft:heart">
+            <button onclick="generateCommand()">🧮 แปลงเป็น Command Block</button>
+            <textarea id="output" readonly placeholder="คำสั่งจะอยู่ตรงนี้..."></textarea>
+            <button onclick="copyCommand()">📋 คัดลอกคำสั่ง</button>
+        </div>
+    </div>
+
+    <div class="graph-area">
+        <canvas id="canvas"></canvas>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const colors = ['#2563eb', '#dc2626', '#059669', '#7c3aed', '#ea580c', '#0891b2', '#eab308'];
+let colorIndex = 0;
+let zoom = 1, offsetX = 0, offsetY = 0, gridSize = 50;
+let isDragging = false, lastMouseX = 0, lastMouseY = 0;
+
+function resizeCanvas() {
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+    draw();
+}
+
+function randomColor() {
+    return colors[Math.floor(Math.random() * colors.length)];
+}
+
+function evaluateExpression(expr, x) {
+    try {
+        let e = expr.replace(/\^/g, '**')
+            .replace(/sin/g, 'Math.sin')
+            .replace(/cos/g, 'Math.cos')
+            .replace(/tan/g, 'Math.tan')
+            .replace(/sqrt/g, 'Math.sqrt')
+            .replace(/abs/g, 'Math.abs')
+            .replace(/log/g, 'Math.log10')
+            .replace(/ln/g, 'Math.log')
+            .replace(/pi/g, 'Math.PI')
+            .replace(/e/g, 'Math.E')
+            .replace(/x/g, x);
+        return eval(e);
+    } catch {
+        return NaN;
+    }
+}
+
+function drawGrid() {
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    const step = gridSize * zoom;
+    const centerX = canvas.width / 2 + offsetX;
+    const centerY = canvas.height / 2 + offsetY;
+
+    for (let x = centerX % step; x < canvas.width; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+    }
+    for (let y = centerY % step; y < canvas.height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+    }
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.moveTo(0, centerY);
+    ctx.lineTo(canvas.width, centerY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(centerX, 0);
+    ctx.lineTo(centerX, canvas.height);
+    ctx.stroke();
+}
+
+function drawFunction(expression, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const centerX = canvas.width / 2 + offsetX;
+    const centerY = canvas.height / 2 + offsetY;
+
+    let first = true;
+    for (let px = 0; px < canvas.width; px += 2) {
+        const mathX = (px - centerX) / (gridSize * zoom);
+        const mathY = evaluateExpression(expression, mathX);
+        if (!isNaN(mathY)) {
+            const py = centerY - mathY * gridSize * zoom;
+            if (first) {
+                ctx.moveTo(px, py);
+                first = false;
+            } else ctx.lineTo(px, py);
+        } else first = true;
+    }
+    ctx.stroke();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawGrid();
+    const inputs = document.querySelectorAll('.equation-input input');
+    inputs.forEach(inp => inp.value.trim() && drawFunction(inp.value.trim(), inp.dataset.color));
+}
+
+function addEquation() {
+    const container = document.getElementById('equations-container');
+    const newDiv = document.createElement('div');
+    newDiv.className = 'equation-input';
+    const color = colors[colorIndex++ % colors.length];
+    newDiv.innerHTML = `
+        <input type="text" placeholder="y = " data-color="${color}">
+        <div class="color-indicator" style="background-color:${color}"></div>
+    `;
+    container.appendChild(newDiv);
+
+    const input = newDiv.querySelector('input');
+    const indicator = newDiv.querySelector('.color-indicator');
+
+    indicator.addEventListener('click', () => {
+        const newColor = randomColor();
+        indicator.style.backgroundColor = newColor;
+        input.dataset.color = newColor;
+        draw();
+    });
+
+    input.addEventListener('input', draw);
+}
+
+function generateCommand() {
+    const inputs = document.querySelectorAll('.equation-input input');
+    const pid = document.getElementById('particleId').value || "minecraft:happy_villager";
+    let cmd = "";
+
+    inputs.forEach(inp => {
+        if (inp.value.trim()) cmd += `/particle ${pid} ~ ~ ~\n`;
+    });
+
+    document.getElementById('output').value = cmd.trim() || "// ยังไม่มีสมการ";
+}
+
+function copyCommand() {
+    const output = document.getElementById('output');
+    output.select();
+    document.execCommand("copy");
+    alert("คัดลอกคำสั่งเรียบร้อย!");
+}
+
+// drag & zoom
+canvas.addEventListener('mousedown', e => {
+    isDragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+});
+canvas.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    offsetX += e.clientX - lastMouseX;
+    offsetY += e.clientY - lastMouseY;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    draw();
+});
+canvas.addEventListener('mouseup', () => isDragging = false);
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom *= e.deltaY > 0 ? 0.9 : 1.1;
+    zoom = Math.max(0.1, Math.min(5, zoom));
+    draw();
+});
+
+window.addEventListener('resize', resizeCanvas);
+document.querySelector('.equation-input input').addEventListener('input', draw);
+document.querySelector('.color-indicator').addEventListener('click', e => {
+    const newColor = randomColor();
+    e.target.style.backgroundColor = newColor;
+    e.target.previousElementSibling.dataset.color = newColor;
+    draw();
+});
+
+resizeCanvas();
+</script>
+</body>
+</html>
